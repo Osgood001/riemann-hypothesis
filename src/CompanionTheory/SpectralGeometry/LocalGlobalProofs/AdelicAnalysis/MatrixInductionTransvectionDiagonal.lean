@@ -98,7 +98,7 @@ lemma rowOp_mem (k : ι) (c : ι → R) (hc : c k = 0) : rowOp k c ∈ elem R ι
           rw [Matrix.mul_transvection_apply_same]
           by_cases ha : a = k
           · subst ha
-            simp [rowOp, Matrix.one_apply, hi, hki, hkt]
+            simp [rowOp, hi, hki, hkt]
           · simp [rowOp, Matrix.one_apply, ha]
         · rw [Matrix.mul_transvection_apply_of_ne _ _ _ _ hb]
           simp [rowOp, Finset.mem_insert, hb]
@@ -112,40 +112,21 @@ lemma rowOp_mem (k : ι) (c : ι → R) (hc : c k = 0) : rowOp k c ∈ elem R ι
   · simp [h]
 
 lemma colOp_mem (k : ι) (c : ι → R) (hc : c k = 0) : colOp k c ∈ elem R ι := by
-  have key : ∀ t : Finset ι, k ∉ t → colOp k (fun j => if j ∈ t then c j else 0) ∈ elem R ι := by
-    intro t
-    induction t using Finset.induction_on with
-    | empty =>
-      intro _
-      have : colOp k (fun j => if j ∈ (∅ : Finset ι) then c j else 0) = (1 : Matrix ι ι R) := by
-        ext a b
-        simp [colOp]
-      rw [this]
-      exact one_mem _
-    | insert i t hi ih =>
-      intro hk
-      have hki : k ≠ i := fun h => hk (h ▸ Finset.mem_insert_self _ _)
-      have hkt : k ∉ t := fun h => hk (Finset.mem_insert_of_mem h)
-      have : colOp k (fun j => if j ∈ insert i t then c j else 0) =
-          Matrix.transvection i k (c i) * colOp k (fun j => if j ∈ t then c j else 0) := by
-        ext a b
-        by_cases ha : a = i
-        · subst ha
-          rw [Matrix.transvection_mul_apply_same]
-          by_cases hb : b = k
-          · subst hb
-            simp [colOp, Matrix.one_apply, hi, hki.symm, hkt]
-          · simp [colOp, Matrix.one_apply, hb, Ne.symm hb]
-        · rw [Matrix.transvection_mul_apply_of_ne _ _ _ _ ha]
-          simp [colOp, Finset.mem_insert, ha]
-      rw [this]
-      exact mul_mem (transvection_mem hki.symm _) (ih hkt)
-  have := key (Finset.univ.erase k) (by simp)
-  convert this using 2
-  funext j
-  by_cases h : j = k
-  · subst h; simp [hc]
-  · simp [h]
+  -- Transposition swaps the two indices of each transvection, fixes diagonal
+  -- matrices and reverses the order of multiplication.
+  have transpose_mem {A : Matrix ι ι R} (hA : A ∈ elem R ι) : Aᵀ ∈ elem R ι := by
+    induction hA using Submonoid.closure_induction with
+    | mem x hx =>
+      rcases hx with ⟨i, j, a, hij, rfl⟩ | ⟨D, hD, rfl⟩
+      · simpa [Matrix.transvection] using transvection_mem hij.symm a
+      · rw [Matrix.diagonal_transpose]
+        exact diagonal_mem hD
+    | one => rw [Matrix.transpose_one]; exact one_mem _
+    | mul _ _ _ _ hx hy => rw [Matrix.transpose_mul]; exact mul_mem hy hx
+  have h : (rowOp k c)ᵀ = colOp k c := by
+    rw [rowOp, Matrix.transpose_add, Matrix.transpose_one]
+    rfl
+  exact h ▸ transpose_mem (rowOp_mem k c hc)
 
 lemma rowOp_mul_apply (k : ι) (c : ι → R) (A : Matrix ι ι R) (i j : ι) :
     (rowOp k c * A) i j = A i j + if i = k then ∑ l, c l * A l j else 0 := by
@@ -195,21 +176,21 @@ lemma mem_of_unit_pivot {s : Finset ι} {k : ι}
     · subst hi
       by_cases hj : j = i
       · subst hj
-        simp [hv, hx, hD, Matrix.one_apply]
+        simp [hv, hx, hD]
         rw [mul_comm]; exact hui
       · have : A i i * ui = 1 := hui
-        simp only [hv, hx, if_true, hj, if_false, hD, Function.update_self,
+        simp only [hv, hx, ite_true, hj, ite_false, hD, Function.update_self,
           Matrix.one_apply, Ne.symm hj]
         linear_combination (-(ui * A i j)) * this
     · by_cases hj : j = k
       · subst hj
-        simp [hv, hx, hi, hD, Function.update_of_ne hi, Matrix.one_apply]
+        simp [hv, hx, hi, hD]
         have : A j j * ui = 1 := hui
         linear_combination (-A i j) * this
       · have hDi : D i = 1 := by simp [hD, Function.update_of_ne hi]
         have hvx : (A i k + v i * A k k) = 0 := by
           have : A k k * ui = 1 := hui
-          simp only [hv, hi, if_false]
+          simp only [hv, hi, ite_false]
           linear_combination (-A i k) * this
         rw [hDi, hvx, zero_mul, add_zero, one_mul]
         rcases hij with h | h
@@ -271,13 +252,13 @@ lemma exists_unit_pivot (hR : ∀ a b : R, IsCoprime a b → ∃ t, IsUnit (a + 
         · exact absurd (Finset.mem_insert_self _ _) h
         · exact h
       have hji : i ≠ j := fun h => hj (h ▸ Finset.mem_insert_self _ _)
-      rw [if_pos rfl, hwsum, hF i j (Or.inr hj), Finset.sum_eq_zero, mul_zero, add_zero]
+      rw [ite_eq_left rfl, hwsum, hF i j (Or.inr hj), Finset.sum_eq_zero, mul_zero, add_zero]
       intro l hl
       have hlj : l ≠ j := fun h => hj (h ▸ Finset.mem_insert_of_mem hl)
       rw [hF l j (Or.inr hj), Matrix.one_apply_ne hlj, mul_zero]
-    · rw [if_neg hi, add_zero]
+    · rw [ite_eq_right hi, add_zero]
       exact hF i j hij
-  · rw [rowOp_mul_apply, if_pos rfl, hwsum]
+  · rw [rowOp_mul_apply, ite_eq_left rfl, hwsum]
     exact ht
 
 lemma mem_of_fixed (hR : ∀ a b : R, IsCoprime a b → ∃ t, IsUnit (a + t * b))
